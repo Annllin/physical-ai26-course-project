@@ -149,6 +149,18 @@ parser.add_argument(
     help="Print observation and action tensor shapes around each local LeRobot inference call.",
 )
 parser.add_argument(
+    "--snapshot_dir",
+    type=str,
+    default=None,
+    help="Optional: save the front and wrist camera images of env 0 into this folder (for report screenshots).",
+)
+parser.add_argument(
+    "--snapshot_every",
+    type=int,
+    default=60,
+    help="With --snapshot_dir: save one image pair every this many steps (60 = once per simulated second).",
+)
+parser.add_argument(
     "--num_envs",
     type=int,
     default=1,
@@ -535,6 +547,16 @@ class LeRobotSyncPolicy:
         return torch.from_numpy(actions)
 
 
+def save_snapshot(obs_dict: dict, camera_keys: list[str], folder: str, episode: int, step: int) -> None:
+    """Save env 0's camera images of this step as JPEG (report screenshots only; no effect on the rollout)."""
+    from PIL import Image
+
+    os.makedirs(folder, exist_ok=True)
+    for key in camera_keys:
+        image = obs_dict[key][0].cpu().numpy().astype(np.uint8)
+        Image.fromarray(image).save(os.path.join(folder, f"ep{episode:03d}_t{step:05d}_{key}.jpg"), quality=90)
+
+
 def preprocess_obs_dict(obs_dict: dict, language_instruction: str):
     obs_dict["task_description"] = language_instruction
     return obs_dict
@@ -732,6 +754,7 @@ def main():
         # slow/failed extra env cannot keep the round alive or affect results.
         done_mask[batch:] = True
 
+        round_step = 0
         while simulation_app.is_running():
             with torch.inference_mode():
                 if controller.reset_state:
@@ -741,6 +764,9 @@ def main():
                 policy_obs_dict = preprocess_obs_dict(
                     obs_dict["policy"], language_instruction
                 )
+                if args_cli.snapshot_dir and round_step % args_cli.snapshot_every == 0:
+                    save_snapshot(policy_obs_dict, policy.camera_keys, args_cli.snapshot_dir, episodes_done, round_step)
+                round_step += 1
                 actions = policy.get_action(policy_obs_dict).to(env.device)
                 obs_dict, _, reset_terminated, reset_time_outs, _ = env.step(actions)
 
