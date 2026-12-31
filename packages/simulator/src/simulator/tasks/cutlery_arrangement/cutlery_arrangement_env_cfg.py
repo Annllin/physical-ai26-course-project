@@ -202,7 +202,9 @@ class CutleryArrangementEnvCfg(SingleArmFrankaTaskEnvCfg):
                         # object_pose spec, so the spec area is covered up to its edges.
                         "knife": {
                             "x": (-0.07, 0.07),
-                            "y": (-0.07, 0.07),
+                            # iteration 2b (top-up): only the far half (y 3.15-3.22), where round 2
+                            # left the knife cells empty because the scripted policy failed there.
+                            "y": (0.0, 0.07),
                             "z": (0.0, 0.0),
                         },
                         "fork": {
