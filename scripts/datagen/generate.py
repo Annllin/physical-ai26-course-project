@@ -24,6 +24,7 @@ if multiprocessing.get_start_method() != "spawn":
     multiprocessing.set_start_method("spawn", force=True)
 
 import argparse
+import json as _json_attempt
 import os
 import signal
 import time
@@ -38,6 +39,19 @@ parser.add_argument("--record", action="store_true", help="Whether to enable rec
 parser.add_argument("--step_hz", type=int, default=60, help="Environment stepping rate in Hz.")
 parser.add_argument(
     "--dataset_file", type=str, default="./datasets/dataset.hdf5", help="File path to export recorded demos."
+)
+parser.add_argument(
+    "--cutlery_pick_order",
+    choices=("knife_first", "fork_first"),
+    default="knife_first",
+    help="Cutlery Arrangement only: which utensil the scripted policy moves first (default: the shipped knife_first).",
+)
+parser.add_argument(
+    "--attempt_log",
+    type=str,
+    default=None,
+    help="Optional JSONL file: one line per attempt with the start and end xy of every task object and the success flag"
+    " (failed attempts are not in the dataset, so this is the only record of where the scripted policy fails).",
 )
 parser.add_argument("--resume", action="store_true", help="Whether to resume recording in the existing dataset file.")
 parser.add_argument(
@@ -301,6 +315,13 @@ def main():
         env.initialize()
 
     # one-time state machine setup (e.g. FK calibration)
+    if args_cli.cutlery_pick_order == "fork_first" and SMClass is CutleryArrangementStateMachine:
+        import simulator.datagen.state_machine.cutlery_arrangement as cutlery_sm
+
+        # Same targets (fork left of the plate, knife right); only the order changes.
+        cutlery_sm._PICK_ORDER = (cutlery_sm._FORK_NAME, cutlery_sm._KNIFE_NAME)
+        cutlery_sm._PLACE_X_SIGNS = (-1.0, +1.0)
+        print("[INFO] Cutlery pick order: fork first, then knife.")
     sm = SMClass()
     sm.setup(env)
     env.reset()
@@ -334,10 +355,19 @@ def main():
     original_sigint_handler = signal.signal(signal.SIGINT, signal_handler)
     cnt = 1
     success_ID = []
+    start_xy = None
+
+    def object_xy():
+        origins = env.scene.env_origins[:, :2]
+        return {
+            name: (env.scene[name].data.root_pos_w[:, :2] - origins).cpu().tolist()
+            for name in fall_check_object_names
+        }
     try:
         while simulation_app.is_running() and not simulation_app.is_exiting() and not interrupted:
             with torch.inference_mode():
                 if sm.is_episode_done:
+                    object_xy_at_done = object_xy() if args_cli.attempt_log else None
                     (
                         next_episode_idx,
                         current_recorded_demo_count,
@@ -354,6 +384,17 @@ def main():
                         current_recorded_demo_count,
                         start_record_state,
                     )
+                    if args_cli.attempt_log and start_xy is not None:
+                        end_xy = object_xy_at_done
+                        with open(args_cli.attempt_log, "a") as f:
+                            for e, ok in enumerate(successes):
+                                f.write(_json_attempt.dumps({
+                                    "attempt": cnt + e,
+                                    "success": bool(ok),
+                                    "start": {k: v[e] for k, v in start_xy.items()},
+                                    "end": {k: v[e] for k, v in end_xy.items()},
+                                }) + "\n")
+                    start_xy = None
                     for success in successes:
                         if success:
                             print(f"\033[92m[Data Usage]{cnt}/{len(episodes)} success.\033[0m")
@@ -368,6 +409,8 @@ def main():
                         if args_cli.record:
                             print("Start Recording!!!")
                         start_record_state = True
+                    if start_xy is None and args_cli.attempt_log:
+                        start_xy = object_xy()
 
                     sm.pre_step(env)
                     actions = sm.get_action(env)
