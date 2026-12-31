@@ -47,6 +47,14 @@ parser.add_argument(
     help="Cutlery Arrangement only: which utensil the scripted policy moves first (default: the shipped knife_first).",
 )
 parser.add_argument(
+    "--sm_set",
+    action="append",
+    default=[],
+    metavar="NAME=VALUE",
+    help="Override a module-level constant of the task's state machine, VALUE a Python literal; repeatable."
+    ' Example: --sm_set \'_GRASP_RETREAT_PER_OBJECT={"fork": 0.025, "knife": 0.05}\'',
+)
+parser.add_argument(
     "--attempt_log",
     type=str,
     default=None,
@@ -322,6 +330,17 @@ def main():
         cutlery_sm._PICK_ORDER = (cutlery_sm._FORK_NAME, cutlery_sm._KNIFE_NAME)
         cutlery_sm._PLACE_X_SIGNS = (-1.0, +1.0)
         print("[INFO] Cutlery pick order: fork first, then knife.")
+    if args_cli.sm_set:
+        import ast
+        import sys as _sys
+
+        sm_module = _sys.modules[SMClass.__module__]
+        for item in args_cli.sm_set:
+            name, _, value = item.partition("=")
+            if not hasattr(sm_module, name):
+                raise ValueError(f"--sm_set: {SMClass.__module__} has no constant {name}")
+            setattr(sm_module, name, ast.literal_eval(value))
+            print(f"[INFO] State machine override: {name} = {getattr(sm_module, name)!r}")
     sm = SMClass()
     sm.setup(env)
     env.reset()
