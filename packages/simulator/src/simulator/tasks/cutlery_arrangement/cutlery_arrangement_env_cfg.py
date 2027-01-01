@@ -202,9 +202,10 @@ class CutleryArrangementEnvCfg(SingleArmFrankaTaskEnvCfg):
                         # object_pose spec, so the spec area is covered up to its edges.
                         "knife": {
                             "x": (-0.07, 0.07),
-                            # iteration 3: middle and far rows of the knife grid (y 3.13-3.22), where
-                            # the iteration-2 policy failed most (2b used (0.0, 0.07): far half only).
-                            "y": (-0.02, 0.07),
+                            # iteration 4: near row of the knife grid only (y 3.08-3.13), recollected
+                            # fork first so that every demonstration in the training set uses one pick
+                            # order (2b: (0.0, 0.07), 3: (-0.02, 0.07)).
+                            "y": (-0.07, -0.02),
                             "z": (0.0, 0.0),
                         },
                         "fork": {
