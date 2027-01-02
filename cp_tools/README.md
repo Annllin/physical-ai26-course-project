@@ -12,6 +12,8 @@ Scripts used for the course-project report, run on the GPU instance from the rep
 | `pipeline3.sh`, `pipeline4.sh`, `pipeline5.sh` | iterations 3–5: merge, verify, train (and evaluate) |
 | `q1.sh`, `q2.sh` | job queues of the two GPU instances in iteration 5 (resume training, collection, evaluations) |
 | `relay_ckpts.sh` | copy new checkpoints from one instance to the other and queue their evaluation |
+| `variants.sh`, `band.py` | iteration 6: scripted-policy variants on identical starts, success by knife row |
+| `pipeline6.sh`, `t7s2.sh`, `relay7.sh`, `wait_remote.sh` | iteration 6: collection with the improved expert on both instances, merge, two training seeds |
 | `prune.sh <job>` | delete intermediate checkpoints during a long run (keeps every 50k and the newest) |
 | `merge_ds.py` | merge local LeRobot datasets |
 | `push_ds.py`, `push_model.py` | upload a dataset / checkpoint to the Hugging Face Hub |
