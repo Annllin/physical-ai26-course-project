@@ -61,6 +61,12 @@ _GRASP_RETREAT_PER_OBJECT: dict[str, float] = {
 }
 
 _PLACE_OFFSET = 0.10
+# Object-centric placement (off by default). When True, the place and release targets are shifted by the
+# current horizontal offset between the hand and the held object, so that the object (not the hand) ends
+# at the place target even when it was grasped away from its origin.
+_PLACE_BY_OBJECT: bool = False
+# Offsets longer than this mean the object is not in the hand (failed grasp): place by the hand then.
+_PLACE_BY_OBJECT_MAX_OFFSET = 0.22
 
 _SUCCESS_MAX_DIST_XY = 0.15
 
@@ -171,6 +177,7 @@ class CutleryArrangementStateMachine(StateMachineBase):
         self._gripper_down_yaw_w: torch.Tensor | None = None
         self._gripper_down_yaw_offset_w: torch.Tensor | None = None
         self._current_object_idx: int = 0
+        self._place_offset_xy: torch.Tensor | None = None
         self._event: int = 0
         self._events_dt: list[int] = list(_PHASE_DURATIONS_PER_OBJECT) * len(_PICK_ORDER)
 
@@ -249,6 +256,15 @@ class CutleryArrangementStateMachine(StateMachineBase):
 
         place_target_w = plate_pos_w.clone()
         place_target_w[:, 0] += x_sign * _PLACE_OFFSET
+        phase_now = self._event % _PHASES_PER_OBJECT
+        if _PLACE_BY_OBJECT and phase_now >= 4:
+            if phase_now <= 5:
+                # Object still in the hand: track the hand-object offset; keep the last one for the retreat.
+                offset = self._ee_pos_w(robot)[:, :2] - obj_pos_w[:, :2]
+                held = torch.norm(offset, dim=1, keepdim=True) <= _PLACE_BY_OBJECT_MAX_OFFSET
+                self._place_offset_xy = torch.where(held, offset, torch.zeros_like(offset))
+            if self._place_offset_xy is not None:
+                place_target_w[:, :2] += self._place_offset_xy
 
         if self._step_count == 0 and self._event == 0:
             self._initial_ee_pos_w = self._ee_pos_w(robot).clone()
@@ -355,6 +371,7 @@ class CutleryArrangementStateMachine(StateMachineBase):
         new_obj_idx = self._event // _PHASES_PER_OBJECT
         if new_obj_idx != self._current_object_idx:
             self._current_object_idx = new_obj_idx
+            self._place_offset_xy = None
             self._initial_ee_pos_w = None
             self._gripper_down_yaw_w = None
             self._gripper_down_yaw_offset_w = None
@@ -364,6 +381,7 @@ class CutleryArrangementStateMachine(StateMachineBase):
         self._episode_done = False
         self._event = 0
         self._current_object_idx = 0
+        self._place_offset_xy = None
         self._initial_ee_pos_w = None
         self._gripper_down_yaw_w = None
         self._gripper_down_yaw_offset_w = None
